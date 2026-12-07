@@ -7,23 +7,30 @@ qui fait tourner plusieurs nœuds DHT sur un réseau simulé (latence, gigue, pe
 
 ```
 dht-simulator/
-├── src/dht/
-│   ├── MessageType.java          enum des types de messages
-│   ├── Message.java              message (origine, destination, sauts, corrélation)
-│   ├── Event.java                événement abstrait (start, duration, trigger)
-│   ├── MessageDeliveryEvent.java livraison d'un message à t = start
-│   ├── EventManager.java         file de priorité + horloge logique
-│   ├── TransportLayer.java       latence, gigue, taux de perte (graine fixe = reproductible)
-│   ├── Network.java              table id -> Node
-│   ├── Node.java                 id, UUID, send(), receive()
-│   ├── DHT.java                  interface (join, lookup, put, get, handle)
-│   ├── Chord.java                anneau Chord (succ/pred/doigts, routage récursif)
-│   ├── Kademlia.java             k-buckets, XOR, alpha, k replicas
-│   ├── Hashing.java              SHA-256 tronqué sur m bits (m = 6 -> 64 positions)
-│   ├── Simulator.java            assemble le tout + run() / runUntil()
-│   ├── Main.java                 scénario de démonstration
-│   └── Tests.java                vérification de l'anneau et des GET
-└── run.sh                        compilation + exécution
+├──src/main/java/dht/
+├── core/                 
+│   ├── Node.java
+│   ├── Network.java
+│   ├── Message.java
+│   ├── MessageType.java
+│   ├── DHT.java    
+│   └── Hashing.java
+├── event/
+│   ├── Event.java
+│   └── EventManager.java
+├── transport/
+│   ├── TransportLayer.java 
+│   └── MessageDeliveryEvent.java
+├── overlay/
+│   ├── chord/
+│   │   └── Chord.java
+│   └── kademlia/
+│       └── Kademlia.java
+├── simulation/
+│   └── Simulator.java
+└── app/
+    └── Main.java
+└── run.sh
 ```
 
 ## Compiler et lancer
