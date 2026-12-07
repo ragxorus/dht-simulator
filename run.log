@@ -1,0 +1,70 @@
+=== 1. Anneau Chord (m=6, 64 positions) ===
+  [chord] n�ud 22 a rejoint : pred=3 succ=3
+  [chord] n�ud 51 a rejoint : pred=22 succ=3
+  [chord] n�ud 58 a rejoint : pred=51 succ=3
+  [chord] n�ud 62 a rejoint : pred=58 succ=3
+  [chord] n�ud 40 a rejoint : pred=62 succ=3
+  [chord] n�ud 35 a rejoint : pred=40 succ=3
+  [chord] n�ud 14 a rejoint : pred=35 succ=3
+  n�ud 3 | succ=22 pred=14 | doigts: 22 22 22 22 22 3 
+  n�ud 14 | succ=3 pred=35 | doigts: 3 3 3 3 3 14 
+  n�ud 22 | succ=51 pred=3 | doigts: 3 3 3 3 3 3 
+  n�ud 35 | succ=14 pred=40 | doigts: 3 3 3 35 35 35 
+  n�ud 40 | succ=35 pred=62 | doigts: 3 3 3 3 3 40 
+  n�ud 51 | succ=58 pred=22 | doigts: 3 3 3 3 22 22 
+  n�ud 58 | succ=62 pred=51 | doigts: 3 3 3 3 22 51 
+  n�ud 62 | succ=40 pred=58 | doigts: 3 3 3 22 22 51 
+
+=== 2. PUT / GET (cl�s hach�es sur l'anneau) ===
+  PUT photo.jpg (hash=11)
+  PUT rapport.pdf (hash=55)
+  PUT musique.mp3 (hash=53)
+  PUT notes.txt (hash=39)
+  PUT facture.pdf (hash=12)
+  -> GET photo.jpg (hash=11)
+  [chord] GET cl�=11 servie par n�ud 22 valeur=valeur-de-photo.jpg en 5 sauts (chemin [3, 3, 3, 22, 3])
+  -> GET rapport.pdf (hash=55)
+  [chord] GET cl�=55 servie par n�ud 3 valeur=valeur-de-rapport.pdf en 3 sauts (chemin [3, 3, 3])
+  -> GET musique.mp3 (hash=53)
+  [chord] GET cl�=53 servie par n�ud 3 valeur=valeur-de-musique.mp3 en 3 sauts (chemin [3, 3, 3])
+  -> GET notes.txt (hash=39)
+  [chord] GET cl�=39 servie par n�ud 3 valeur=valeur-de-notes.txt en 3 sauts (chemin [3, 3, 3])
+  -> GET facture.pdf (hash=12)
+  [chord] GET cl�=12 servie par n�ud 22 valeur=valeur-de-facture.pdf en 5 sauts (chemin [3, 3, 3, 22, 3])
+
+=== 3. �tat des magasins locaux (Chord) ===
+  Chord(id=3, succ=22, pred=14, cl�s=[39, 53, 55])
+  Chord(id=14, succ=3, pred=35, cl�s=[])
+  Chord(id=22, succ=51, pred=3, cl�s=[11, 12])
+  Chord(id=35, succ=14, pred=40, cl�s=[])
+  Chord(id=40, succ=35, pred=62, cl�s=[])
+  Chord(id=51, succ=58, pred=22, cl�s=[])
+  Chord(id=58, succ=62, pred=51, cl�s=[])
+  Chord(id=62, succ=40, pred=58, cl�s=[])
+
+=== 4. Kademlia (alpha=2, k=2) sur les m�mes identifiants ===
+  -> GET photo.jpg (hashException in thread "main" java.lang.OutOfMemoryError: Java heap space
+	at java.base/java.util.ArrayList.subList(ArrayList.java:1200)
+	at dht.overlay.Kademlia.closestContacts(Kademlia.java:113)
+	at dht.overlay.Kademlia.sendToClosest(Kademlia.java:92)
+	at dht.overlay.Kademlia.handle(Kademlia.java:171)
+	at dht.core.Node.receive(Node.java:34)
+	at dht.transport.MessageDeliveryEvent.trigger(MessageDeliveryEvent.java:22)
+	at dht.simulation.Simulator.run(Simulator.java:39)
+	at dht.app.Main.main(Main.java:62)
+> GET notes.txt (hash=39)
+  [kademlia] GET cl�=39 (hash de notes.txt)
+  [kademlia] GET cl�=39 valeur=valeur-de-notes.txt servie par n�ud 51 en 4 sauts
+  -> GET facture.pdf (hash=12)
+  [kademlia] GET cl�=12 (hash de facture.pdf)
+  [kademlia] GET cl�=12 valeur=valeur-de-facture.pdf servie par n�ud 14 en 4 sauts
+
+=== 5. �tat des magasins locaux (Kademlia) ===
+  Kademlia(id=3, contacts=4, cl�s=[11, 12, 39, 53, 55])
+  Kademlia(id=14, contacts=1, cl�s=[11, 12])
+  Kademlia(id=22, contacts=1, cl�s=[11, 12])
+  Kademlia(id=35, contacts=1, cl�s=[])
+  Kademlia(id=40, contacts=1, cl�s=[])
+  Kademlia(id=51, contacts=1, cl�s=[39, 53, 55])
+  Kademlia(id=58, contacts=1, cl�s=[39, 53, 55])
+  Kademlia(id=62, contacts=1, cl�s=[])
