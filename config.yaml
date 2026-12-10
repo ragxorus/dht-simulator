@@ -1,0 +1,43 @@
+# Configuration du simulateur DHT.
+# Tous les temps sont en unités de temps logique du simulateur ; ceux de "events"
+# sont relatifs à la fin de la phase d'amorçage (les nœuds de départ).
+
+simulation:
+  seed: 42                  # graine aléatoire (transport, choix aléatoires) -> résultats reproductibles
+  ring_bits: 6              # espace d'identifiants 2^6 = 64 positions
+  topology: chord           # chord | kademlia
+  initial_nodes: 8          # nombre de nœuds au départ
+  node_ids: [3, 14, 22, 35, 40, 51, 58, 62]   # optionnel ; sinon tirés au hasard avec la graine
+  max_nodes: 16             # nombre maximum de nœuds simultanés (les JOIN au-delà sont refusés)
+  leaf_set_size: 2          # taille du leaf set (successeurs proches mémorisés)
+  replica_set_size: 3       # nombre total de copies par clé (Chord : <= leaf_set_size + 1)
+  long_links: 6             # nombre max de liens longue distance (doigts Chord / buckets Kademlia)
+  stabilization_period: 0   # >0 : maintenance périodique automatique ; 0 : seulement via "stabilize"
+
+transport:
+  latency: 10
+  jitter: 0.2               # 0.0 à 1.0
+  loss_rate: 0.0            # probabilité de perte d'un message
+
+kademlia:                   # ignoré si topology = chord
+  alpha: 2                  # requêtes parallèles
+  bucket_size: 2            # taille d'un bucket (défaut : replica_set_size)
+
+# Types : join | leave | crash | put | get | stabilize
+#  - join/leave/crash : "node" optionnel (sinon aléatoire) ; "count" + "interval" pour en enchaîner plusieurs
+#  - put : key + value ; get : key ; "node" = nœud émetteur (optionnel)
+events:
+  - {time: 0,   type: put, key: photo.jpg,   value: v1}
+  - {time: 0,   type: put, key: rapport.pdf, value: v2}
+  - {time: 0,   type: put, key: notes.txt,   value: v3}
+  - {time: 200, type: get, key: photo.jpg}
+  - {time: 300, type: join, node: 30}
+  - {time: 400, type: stabilize}
+  - {time: 500, type: crash, node: 14}
+  - {time: 600, type: stabilize}
+  - {time: 700, type: get, key: photo.jpg}
+  - {time: 800, type: get, key: rapport.pdf}
+  - {time: 900, type: leave, node: 22}
+  - {time: 1000, type: join, count: 2, interval: 100}
+  - {time: 1300, type: stabilize}
+  - {time: 1400, type: get, key: notes.txt}

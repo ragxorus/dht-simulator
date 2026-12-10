@@ -19,4 +19,13 @@ public interface DHT {
 
     /** Nombre de sauts effectués par le dernier lookup terminé (statistique). */
     int lastLookupHops();
+
+    /** Appelé sur un nœud qui quitte proprement le réseau : il passe la main avant de partir. */
+    default void onLeaving() {}
+
+    /** Appelé sur chaque nœud restant quand {@code gone} a disparu (départ ou panne détectée). */
+    default void onPeerRemoved(Node gone) {}
+
+    /** Un tour de maintenance (stabilisation, rafraîchissement des tables). */
+    default void stabilize() {}
 }

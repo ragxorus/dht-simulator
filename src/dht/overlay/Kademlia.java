@@ -23,6 +23,10 @@ public class Kademlia implements DHT {
     private final List<List<Node>> buckets = new ArrayList<>();
     private final int alpha;
     private final int k;
+    /** Nombre de copies d'une clé. */
+    private final int replicas;
+    /** Nombre max de buckets (distances) suivis : les {@code longLinks} plus lointains. */
+    private final int longLinks;
     private final Map<Integer, String> store = new HashMap<>();
     private final AtomicInteger messageCounter = new AtomicInteger();
     /** Recherches en cours vues du requérant : corrélation -> état. */
@@ -39,9 +43,20 @@ public class Kademlia implements DHT {
     private int lastLookupHops = -1;
 
     public Kademlia(Node self, int alpha, int k) {
+        this(self, alpha, k, k, Integer.MAX_VALUE);
+    }
+
+    /**
+     * @param k         taille d'un bucket
+     * @param replicas  nombre de copies d'une clé
+     * @param longLinks nombre max de buckets conservés (0 = index du plus lointain)
+     */
+    public Kademlia(Node self, int alpha, int k, int replicas, int longLinks) {
         this.self = self;
         this.alpha = alpha;
         this.k = k;
+        this.replicas = Math.max(1, replicas);
+        this.longLinks = Math.max(0, longLinks);
         for (int i = 0; i < Hashing.M; i++) {
             buckets.add(new ArrayList<>());
         }
@@ -70,7 +85,7 @@ public class Kademlia implements DHT {
     private void addContact(Node n) {
         if (n == null || n == self) return;
         int idx = bucketIndex(n.getId());
-        if (idx < 0) return;
+        if (idx < 0 || idx >= longLinks) return;
         List<Node> bucket = buckets.get(idx);
         if (bucket.contains(n)) return;
         if (bucket.size() >= k) {
@@ -147,7 +162,7 @@ public class Kademlia implements DHT {
     @Override
     public void put(String key, String value) {
         int keyId = Hashing.hashKey(key);
-        List<Node> targets = closestContacts(keyId, k);
+        List<Node> targets = closestContacts(keyId, replicas);
         if (targets.isEmpty()) {
             store.put(keyId, value);
             return;
@@ -252,6 +267,20 @@ public class Kademlia implements DHT {
             if (cur == null) return; // terminé dans launchAlpha
             if (cur.outstanding == 0 && cur.asked.size() == before) finishLookup(msg.getCorrelationId());
         }
+    }
+
+    @Override
+    public void onLeaving() {
+        // on confie nos clés au contact le plus proche de chacune
+        for (Map.Entry<Integer, String> e : store.entrySet()) {
+            List<Node> c = closestContacts(e.getKey(), 1);
+            if (!c.isEmpty()) ((Kademlia) c.get(0).getDht()).store.putIfAbsent(e.getKey(), e.getValue());
+        }
+    }
+
+    @Override
+    public void onPeerRemoved(Node gone) {
+        for (List<Node> b : buckets) b.remove(gone);
     }
 
     @Override

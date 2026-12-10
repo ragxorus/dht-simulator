@@ -2,11 +2,18 @@ package dht.core;
 
 /** Fonctions de hachage des clés et des nœuds. */
 public final class Hashing {
-    /** Taille de l'espace d'identifiants : 2^m. m=6 -> 64 positions, idéal pour visualiser. */
-    public static final int M = 6;
-    public static final int RING_SIZE = 1 << M;
+    /** Nombre de bits de l'espace d'identifiants (2^m positions). Configurable via {@link #configure(int)}. */
+    public static int M = 6;
+    public static int RING_SIZE = 1 << M;
 
     private Hashing() {}
+
+    /** Fixe la taille de l'anneau ; à appeler avant de créer le moindre nœud. */
+    public static void configure(int bits) {
+        if (bits < 1 || bits > 30) throw new IllegalArgumentException("ring_bits doit être entre 1 et 30");
+        M = bits;
+        RING_SIZE = 1 << bits;
+    }
 
     /** Hache une clé texte en un identifiant de l'anneau (SHA-256 tronqué). */
     public static int hashKey(String key) {

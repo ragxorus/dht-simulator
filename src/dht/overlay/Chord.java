@@ -24,6 +24,11 @@ public class Chord implements DHT {
     private Node successor;
     private Node predecessor;
     private final List<Node> fingerTable = new ArrayList<>();
+    /** Les {@code leafSetSize} successeurs les plus proches : sert à la réplication et à la réparation. */
+    private final List<Node> leafSet = new ArrayList<>();
+    private final int leafSetSize;
+    private final int replicaSetSize;
+    private final int longLinks;
     private final Map<Integer, String> store = new HashMap<>();
 
     private final AtomicInteger messageCounter = new AtomicInteger();
@@ -41,7 +46,19 @@ public class Chord implements DHT {
     }
 
     public Chord(Node self) {
+        this(self, 2, 1, Integer.MAX_VALUE);
+    }
+
+    /**
+     * @param leafSetSize    taille du leaf set (successeurs proches mémorisés)
+     * @param replicaSetSize nombre total de copies d'une clé (propriétaire inclus)
+     * @param longLinks      nombre max de doigts (liens longue distance) dans la table
+     */
+    public Chord(Node self, int leafSetSize, int replicaSetSize, int longLinks) {
         this.self = self;
+        this.leafSetSize = Math.max(0, leafSetSize);
+        this.replicaSetSize = Math.max(1, replicaSetSize);
+        this.longLinks = Math.max(0, longLinks);
     }
 
     private Chord chordOf(Node n) { return (Chord) n.getDht(); }
@@ -76,6 +93,15 @@ public class Chord implements DHT {
         Node succ = self.getNetwork().getNode(Integer.parseInt(msg.getContent()));
         if (succ == null) succ = self;
 
+        // la réponse peut venir d'un anneau périmé (joins simultanés) : on avance jusqu'au vrai successeur
+        for (int g = 0; g < Hashing.RING_SIZE && succ != self; g++) {
+            Chord cs = chordOf(succ);
+            Node p = cs.predecessor;
+            if (p == null || p == succ || between(self.getId(), p.getId(), succ.getId())) break;
+            if (cs.successor == null || cs.successor == succ) break;
+            succ = cs.successor;
+        }
+
         // on s'insère entre l'ancien prédécesseur de succ et succ
         successor = succ;
         Node ancienPred = chordOf(succ).predecessor;
@@ -92,6 +118,13 @@ public class Chord implements DHT {
             chordOf(accueil).rebuildFingers();
         }
         rebuildFingers();
+        // on récupère auprès du successeur les clés dont on devient responsable
+        if (succ != self && predecessor != null) {
+            for (Map.Entry<Integer, String> e : chordOf(succ).store.entrySet()) {
+                int k = e.getKey();
+                if (k == self.getId() || between(k, predecessor.getId(), self.getId())) store.put(k, e.getValue());
+            }
+        }
         System.out.println("  [chord] nœud " + self.getId() + " a rejoint : pred="
                 + (predecessor == null ? "-" : predecessor.getId())
                 + " succ=" + (successor == null ? "-" : successor.getId()));
@@ -118,19 +151,97 @@ public class Chord implements DHT {
     private Node closestPrecedingNode(int id) {
         for (int i = fingerTable.size() - 1; i >= 0; i--) {
             Node f = fingerTable.get(i);
-            if (f != null && f != self && between(f.getId(), self.getId(), id)) {
+            if (f != null && f != self && alive(f) && between(f.getId(), self.getId(), id)) {
                 return f;
             }
         }
         return successor == null ? self : successor;
     }
 
+    /** Vrai si le nœud est toujours membre du réseau (détection de panne simplifiée). */
+    private boolean alive(Node n) {
+        return n != null && self.getNetwork().getNode(n.getId()) == n;
+    }
+
+    /**
+     * Reconstruit la table de doigts avec au plus {@code longLinks} entrées. Quand il y en a moins que
+     * m, on garde les plus lointaines (2^(m-1), 2^(m-2)...) : les voisins proches sont déjà couverts
+     * par le successeur et le leaf set.
+     */
     private void rebuildFingers() {
         fingerTable.clear();
-        for (int i = 0; i < Hashing.M; i++) {
+        int count = Math.min(longLinks, Hashing.M);
+        for (int j = 0; j < count; j++) {
+            int i = Hashing.M - count + j;
             int start = (self.getId() + (1 << i)) % Hashing.RING_SIZE;
             fingerTable.add(successorFor(start));
         }
+        refreshLeafSet();
+    }
+
+    private void refreshLeafSet() {
+        leafSet.clear();
+        Node cur = successor;
+        while (cur != null && cur != self && leafSet.size() < leafSetSize) {
+            leafSet.add(cur);
+            Node next = chordOf(cur).successor;
+            if (next == null || leafSet.contains(next)) break;
+            cur = next;
+        }
+    }
+
+    /** Parmi leaf set et doigts encore vivants, le plus proche de nous dans le sens horaire. */
+    private Node nearestAliveSuccessor() {
+        List<Node> candidates = new ArrayList<>(leafSet);
+        candidates.addAll(fingerTable);
+        Node best = null;
+        int bestDist = Integer.MAX_VALUE;
+        for (Node c : candidates) {
+            if (c == null || c == self || !alive(c)) continue;
+            int d = Math.floorMod(c.getId() - self.getId(), Hashing.RING_SIZE);
+            if (d < bestDist) { bestDist = d; best = c; }
+        }
+        return best == null ? self : best;
+    }
+
+    // ---------------------------------------------------------------- départs, pannes, maintenance
+
+    @Override
+    public void onLeaving() {
+        if (successor == null || successor == self) return;
+        chordOf(successor).store.putAll(store);               // on passe nos données
+        if (predecessor != null && predecessor != self) chordOf(predecessor).successor = successor;
+        if (predecessor != null) chordOf(successor).predecessor = predecessor;
+    }
+
+    @Override
+    public void onPeerRemoved(Node gone) {
+        leafSet.remove(gone);
+        if (predecessor == gone) predecessor = null;           // sera retrouvé par stabilize()
+        if (successor == gone) successor = nearestAliveSuccessor();
+    }
+
+    /** Un tour de stabilisation à la Chord, puis rafraîchissement des doigts et du leaf set. */
+    @Override
+    public void stabilize() {
+        if (successor == null) return;                         // adhésion pas terminée
+        if (!alive(successor)) successor = nearestAliveSuccessor();
+        if (predecessor != null && !alive(predecessor)) predecessor = null;
+        if (successor == self) {
+            if (predecessor == null) predecessor = self;
+        } else {
+            Chord cs = chordOf(successor);
+            Node x = cs.predecessor;
+            if (x != null && x != self && alive(x) && between(x.getId(), self.getId(), successor.getId())) {
+                successor = x;
+                cs = chordOf(x);
+            }
+            Node p = cs.predecessor;
+            if (p == null || !alive(p) || between(self.getId(), p.getId(), successor.getId())) {
+                cs.predecessor = self;                         // notify
+            }
+        }
+        rebuildFingers();
     }
 
     /** Successeur d'un identifiant, calculé localement à partir de l'anneau connu. */
@@ -184,10 +295,11 @@ public class Chord implements DHT {
         self.send(q);
     }
 
+    /** La réponse repart directement vers le demandeur initial (premier nœud de hops), pas vers le dernier relais. */
     private void handleFindSuccessor(Message msg) {
         int keyId = Integer.parseInt(msg.getContent());
         if (isResponsible(keyId)) {
-            Message reply = new Message(nextId(), self.getId(), msg.getOrigin(),
+            Message reply = new Message(nextId(), self.getId(), msg.getHops().get(0),
                     MessageType.SUCCESSOR_FOUND, String.valueOf(self.getId()));
             reply.setCorrelationId(msg.getCorrelationId());
             reply.getHops().addAll(msg.getHops());
@@ -196,7 +308,7 @@ public class Chord implements DHT {
             Node next = closestPrecedingNode(keyId);
             if (next == self || next == null) {
                 // pas de progrès possible : on s'arrête sur soi-même plutôt que de boucler
-                Message reply = new Message(nextId(), self.getId(), msg.getOrigin(),
+                Message reply = new Message(nextId(), self.getId(), msg.getHops().get(0),
                         MessageType.SUCCESSOR_FOUND, String.valueOf(self.getId()));
                 reply.setCorrelationId(msg.getCorrelationId());
                 reply.getHops().addAll(msg.getHops());
@@ -264,13 +376,21 @@ public class Chord implements DHT {
                 }
             }
             case PUT -> {
-                String[] p = msg.getContent().split("\\|", 3);
+                String[] p = msg.getContent().split("\\|", 4);
                 int keyId = Integer.parseInt(p[2]);
                 store.put(keyId, p[1]);
-                Message ack = new Message(nextId(), self.getId(), msg.getOrigin(),
-                        MessageType.PUT_REPLY, String.valueOf(keyId));
-                ack.setCorrelationId(msg.getCorrelationId());
-                self.send(ack);
+                if (p.length == 3) { // copie primaire : on réplique sur les successeurs du leaf set
+                    int copies = Math.min(replicaSetSize - 1, leafSet.size());
+                    for (int i = 0; i < copies; i++) {
+                        Node r = leafSet.get(i);
+                        self.send(new Message(nextId(), self.getId(), r.getId(), MessageType.PUT,
+                                p[0] + "|" + p[1] + "|" + keyId + "|R"));
+                    }
+                    Message ack = new Message(nextId(), self.getId(), msg.getOrigin(),
+                            MessageType.PUT_REPLY, String.valueOf(keyId));
+                    ack.setCorrelationId(msg.getCorrelationId());
+                    self.send(ack);
+                }
             }
             case PUT_REPLY -> pendingPuts.remove(msg.getCorrelationId());
             case GET -> startLookup(msg);
@@ -287,6 +407,8 @@ public class Chord implements DHT {
     public Node getSuccessor() { return successor; }
     public Node getPredecessor() { return predecessor; }
     public List<Node> getFingerTable() { return fingerTable; }
+    public List<Node> getLeafSet() { return leafSet; }
+    public int getReplicaSetSize() { return replicaSetSize; }
     public Map<Integer, String> getStore() { return store; }
     /** Accesseur de secours (tests) : force le prédécesseur. */
     public void setPredecessor(Node p) { this.predecessor = p; }

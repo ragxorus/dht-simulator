@@ -4,6 +4,8 @@ package dht.event;
 public abstract class Event implements Comparable<Event> {
     protected int start;
     protected int duration;
+    /** Ordre d'insertion : départage les événements simultanés de façon déterministe. */
+    private long sequence;
 
     protected Event(int start, int duration) {
         this.start = start;
@@ -16,8 +18,11 @@ public abstract class Event implements Comparable<Event> {
     public int getDuration() { return duration; }
     public int getEnd() { return start + duration; }
 
+    void setSequence(long sequence) { this.sequence = sequence; }
+
     @Override
     public int compareTo(Event other) {
-        return Integer.compare(this.start, other.start);
+        int c = Integer.compare(this.start, other.start);
+        return c != 0 ? c : Long.compare(this.sequence, other.sequence);
     }
 }
